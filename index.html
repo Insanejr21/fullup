@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="description" content="Rafinha Scripts — Function do CaveBot (Lua) que sai do hunt 3 minutos antes dos horários do fullup. Copie e cole no seu waypoint.">
+<meta name="description" content="Rafinha Scripts — Function do CaveBot (Lua) que sai do hunt na janela configurada antes dos horários do fullup. Copie e cole no seu waypoint.">
 <meta name="theme-color" content="#0b0f14">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Rafinha Scripts">
 <meta property="og:title" content="Rafinha Scripts — Function do CaveBot">
-<meta property="og:description" content="Sai do hunt 3 minutos antes dos horários do fullup. Lua pronto para copiar.">
+<meta property="og:description" content="Sai do hunt na janela configurada antes dos horários do fullup. Lua pronto para copiar.">
 <meta name="twitter:card" content="summary">
 <link rel="alternate" type="text/plain" href="function.txt" title="function.txt (fonte Lua)">
 <title>Rafinha Scripts — Function do CaveBot</title>
@@ -345,7 +345,7 @@
   <span class="eyebrow"><span class="dot"></span> Rafinha Scripts &nbsp;·&nbsp; CaveBot &nbsp;·&nbsp; Lua</span>
   <h1>A function do CaveBot,<br><span class="grad">num clique de distância.</span></h1>
   <p class="sub">
-    Sai do <b>hunt</b> <b>3 minutos antes</b> dos horários cadastrados,
+    Sai do <b>hunt</b> <b>na janela configurada</b> antes dos horários cadastrados,
     e segura no <code>templo</code>. Lê os horários direto de <code>storage.eventosPro</code> —
     cole no seu waypoint e pronto.
   </p>
@@ -375,7 +375,7 @@
       </div>
       <div class="step">
         <div class="step-num">02</div>
-        <p><b>Sai na hora certa.</b> Com <code>ANTECEDENCIA_MIN = 3</code>, o bot vai para o <code>templo</code> 3 min antes do horário e segura lá por <code>SEGURAR_DEPOIS_MIN = 5</code> min depois.</p>
+        <p><b>Sai na hora certa.</b> Com <code>ANTECEDENCIA_MIN = 1</code>, o bot só vai para o <code>templo</code> no minuto anterior ao horário — nunca antes disso. Segura lá por <code>SEGURAR_DEPOIS_MIN = 1</code> min depois.</p>
       </div>
       <div class="step">
         <div class="step-num">03</div>
@@ -390,13 +390,14 @@
     <section class="panel" aria-labelledby="t2">
       <h2 id="t2">Parâmetros</h2>
       <div class="chips">
-        <span class="chip">ANTECEDENCIA_MIN = 3</span>
-        <span class="chip">SEGURAR_DEPOIS_MIN = 5</span>
+        <span class="chip">ANTECEDENCIA_MIN = 1</span>
+        <span class="chip">SEGURAR_DEPOIS_MIN = 1</span>
         <span class="chip">USAR_EVENTOS = true</span>
         <span class="chip">USAR_CLICKUP = true</span>
         <span class="chip warn">RESPEITAR_EVENTOS_OFF = true</span>
         <span class="chip">LABEL_TEMPLO = "templo"</span>
         <span class="chip">LABEL_HUNT = "hunt"</span>
+        <span class="chip">MOSTRAR_LOG = true</span>
       </div>
     </section>
 
@@ -462,12 +463,17 @@
 local LABEL_TEMPLO = "templo"
 local LABEL_HUNT   = "hunt"
 
-local ANTECEDENCIA_MIN = 3
-local SEGURAR_DEPOIS_MIN = 5
+-- Minutos de antecedencia: a function so vai para o templo quando faltar
+-- ISTO ou menos para o horario. 1 = entra no minuto anterior ao evento.
+local ANTECEDENCIA_MIN = 1
+local SEGURAR_DEPOIS_MIN = 1
 local clockOffsetMinutes = 0
 local RESPEITAR_EVENTOS_OFF = true
 local USAR_EVENTOS = true
 local USAR_CLICKUP = true
+
+-- Diagnostico no console: mostra o proximo horario e quanto falta.
+local MOSTRAR_LOG = true
 
 local estado = (type(storage) == "table") and storage.eventosPro or nil
 local labelSaida = LABEL_TEMPLO
@@ -483,15 +489,46 @@ if estado then
   end
 end
 
-if pedidoDungeon then
-  estado.dungeonCheckPedidoSaida = true
-  CaveBot.gotoLabel(labelSaida)
-  print("[WAYPOINT] Dungeon liberada -> indo para '" .. labelSaida .. "'.")
-  return true
-end
-
 WAYPOINT_SAIDA = WAYPOINT_SAIDA or {}
 local memoria = WAYPOINT_SAIDA
+
+local function log(texto)
+  if MOSTRAR_LOG then print(texto) end
+end
+
+-- Volta pro label e avisa (uma vez) quando o label nao existe no perfil.
+local function irPara(label)
+  local ok, ret = pcall(function() return CaveBot.gotoLabel(label) end)
+  if ok and ret ~= false then return true end
+  local chave = "semlabel|" .. tostring(label)
+  if memoria.ultimoLog ~= chave then
+    memoria.ultimoLog = chave
+    log("[WAYPOINT] AVISO: nao consegui ir para o label '" .. tostring(label) ..
+        "'. Ele existe neste perfil do CaveBot?")
+  end
+  return false
+end
+
+local function formatarFalta(seg)
+  seg = math.max(0, math.floor(seg))
+  local h = math.floor(seg / 3600)
+  local m = math.floor((seg % 3600) / 60)
+  local s = seg % 60
+  if h > 0 then return string.format("%dh%02dmin", h, m) end
+  if m > 0 then return string.format("%dmin%02ds", m, s) end
+  return string.format("%ds", s)
+end
+
+if pedidoDungeon then
+  estado.dungeonCheckPedidoSaida = true
+  irPara(labelSaida)
+  local chave = "dungeon|" .. tostring(labelSaida)
+  if memoria.ultimoLog ~= chave then
+    memoria.ultimoLog = chave
+    log("[WAYPOINT] Dungeon liberada -> indo para '" .. labelSaida .. "'.")
+  end
+  return true
+end
 
 local agora = os.time() + (clockOffsetMinutes * 60)
 local hora = os.date("*t", agora)
@@ -510,6 +547,8 @@ local sair = false
 local horarioEscolhido = nil
 local melhorDistancia = nil
 local horariosLidos = 0
+local proximoHorario = nil
+local menorFalta = nil
 
 if estado and type(estado.entries) == "table"
     and not (RESPEITAR_EVENTOS_OFF and estado.enabled ~= true) then
@@ -529,6 +568,13 @@ if estado and type(estado.entries) == "table"
           else
             falta = alvo + 86400 - segundoAtual
           end
+
+          -- diagnostico: qual horario esta mais perto (mesmo fora da janela)
+          if not menorFalta or falta < menorFalta then
+            menorFalta = falta
+            proximoHorario = string.format("%02d:%02d", hh, mm)
+          end
+
           local distancia = distanciaDaJanela(falta)
           if distancia and (not melhorDistancia or distancia < melhorDistancia) then
             melhorDistancia = distancia
@@ -542,21 +588,25 @@ if estado and type(estado.entries) == "table"
 end
 
 if sair then
-  CaveBot.gotoLabel(labelSaida)
-  if memoria.ultimoLog ~= "sair|" .. tostring(horarioEscolhido) then
-    memoria.ultimoLog = "sair|" .. tostring(horarioEscolhido)
-    print("[WAYPOINT] Horario " .. tostring(horarioEscolhido) ..
-          " do fullup: saindo " .. tostring(ANTECEDENCIA_MIN) .. " min antes -> '" .. labelSaida .. "'.")
+  irPara(labelSaida)
+  local chave = "sair|" .. tostring(horarioEscolhido)
+  if memoria.ultimoLog ~= chave then
+    memoria.ultimoLog = chave
+    log("[WAYPOINT] Horario " .. tostring(horarioEscolhido) ..
+        " do fullup: saindo " .. tostring(ANTECEDENCIA_MIN) .. " min antes -> '" .. labelSaida .. "'.")
   end
 else
-  CaveBot.gotoLabel(LABEL_HUNT)
-  if memoria.ultimoLog ~= "hunt" then
-    memoria.ultimoLog = "hunt"
+  irPara(LABEL_HUNT)
+  local chave = "hunt|" .. tostring(proximoHorario)
+  if memoria.ultimoLog ~= chave then
+    memoria.ultimoLog = chave
     if horariosLidos == 0 then
-      print("[WAYPOINT] Nenhum horario lido do fullup; seguindo na '" .. LABEL_HUNT .. "'.")
+      log("[WAYPOINT] Nenhum horario lido do fullup; seguindo na '" .. LABEL_HUNT .. "'.")
     else
-      print("[WAYPOINT] Fora da janela de saida (" .. tostring(horariosLidos) ..
-            " horarios lidos); seguindo na '" .. LABEL_HUNT .. "'.")
+      log("[WAYPOINT] Fora da janela de saida (" .. tostring(horariosLidos) ..
+          " horarios lidos); seguindo na '" .. LABEL_HUNT ..
+          "'. Proximo: " .. tostring(proximoHorario) ..
+          " (faltam " .. formatarFalta(menorFalta or 0) .. ").")
     end
   end
 end
@@ -785,5 +835,6 @@ return true
   })();
 })();
 </script>
-</body>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a632d2f86b57a163',t:'MTc5NjEzNTc4Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a632d2f86b57a163',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
